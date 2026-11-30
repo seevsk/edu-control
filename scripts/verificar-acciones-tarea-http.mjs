@@ -106,6 +106,50 @@ async function verificar() {
       assert.equal(respuesta.status, 200, ruta);
       return respuesta.text();
     }
+
+    await caso("login conserva la invitación exacta y valida el destino interno", async () => {
+      const destino = "/notificaciones?filtro=invitaciones&sel=inv-1";
+      const sinSesion = await fetch(base + destino, { redirect: "manual" });
+      assert.equal(sinSesion.status, 307);
+      const login = new URL(sinSesion.headers.get("location"), base);
+      assert.equal(login.pathname, "/login");
+      assert.equal(login.searchParams.get("volver"), destino);
+      const formulario = await (await fetch(login)).text();
+      assert.ok(formulario.includes(`/api/auth/google?volver=${encodeURIComponent(destino)}`));
+      const conSesion = await fetch(login, { headers: { Cookie: cookies.get(5) }, redirect: "manual" });
+      assert.equal(new URL(conSesion.headers.get("location"), base).href, base + destino);
+      const invalido = await fetch(base + "/login?volver=" + encodeURIComponent("https://example.invalid"), {
+        headers: { Cookie: cookies.get(5) }, redirect: "manual",
+      });
+      assert.equal(new URL(invalido.headers.get("location"), base).href, base + "/");
+    });
+
+    await caso("la búsqueda y los filtros rápidos muestran las tareas correctas", async () => {
+      await db.query("UPDATE tarea SET descripcion = $1, fecha_limite = '2020-01-01T00:00:00Z' WHERE id_tarea = 2", ["Reseña con avance al 100%"]);
+      const mias = await html("/grupos/1?q=100%25&foco=mias", 2);
+      assert.match(mias, />Progreso HTTP</);
+      assert.doesNotMatch(mias, />Sin responsable HTTP</);
+      assert.match(mias, /foco=mias(?:&amp;|&)q=100%25|q=100%25(?:&amp;|&)foco=mias/);
+      assert.match(await html("/grupos/1?foco=vencidas", 2), />Progreso HTTP</);
+      const sinResponsable = await html("/grupos/1?foco=sin_asignar", 2);
+      assert.match(sinResponsable, />Sin responsable HTTP</);
+      assert.doesNotMatch(sinResponsable, />Progreso HTTP</);
+    });
+
+    await caso("Inicio muestra evaluaciones vencidas y abre la reunión exacta", async () => {
+      await db.query("INSERT INTO curso (id_curso,id_usuario,nombre) VALUES (30,2,'Curso de prueba')");
+      await db.query(`INSERT INTO evaluacion (id_evaluacion,id_curso,nombre,fecha_cierre,estado) VALUES
+        (30,30,'Evaluación pendiente vencida','2020-01-02T00:00:00Z','pendiente'),
+        (31,30,'Evaluación antigua terminada','2020-01-02T00:00:00Z','completada')`);
+      await db.query(`INSERT INTO reunion (id_reunion,id_grupo,id_creador,titulo,inicio,fin) VALUES
+        (30,1,1,'Próxima reunión de prueba', now() + interval '1 hour', now() + interval '2 hours')`);
+      const inicio = await html("/", 2);
+      assert.match(inicio, /Vencido pendiente/);
+      assert.match(inicio, /href="\/cursos\/30\?evaluacion=30"/);
+      assert.match(inicio, />Evaluación pendiente vencida</);
+      assert.doesNotMatch(inicio, />Evaluación antigua terminada</);
+      assert.match(inicio, /href="\/reuniones\/30"/);
+    });
     /**
      * El detalle de la tarea vive en un panel lateral que React dibuja en el navegador: sus formularios
      * no están en el HTML, sino en los datos RSC (self.__next_f). La prueba lee ambos.

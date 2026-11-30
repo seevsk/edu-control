@@ -4,6 +4,7 @@ import { ErrorDeNegocio } from "@/lib/errores";
 import { intervalosDeLaSemana, type Intervalo } from "@/lib/disponibilidad";
 import type { actualizarBloqueOcupadoSchema, crearBloqueOcupadoSchema } from "@/lib/validation/disponibilidad";
 import type { z } from "zod";
+import type { Prisma } from "../../../generated/prisma/client";
 
 /** Crea un bloque por cada dia elegido. Devuelve cuantos se crearon. */
 export async function crearBloquesOcupados(
@@ -53,13 +54,16 @@ export async function eliminarBloqueOcupado(idUsuario: number, idBloqueOcupado: 
 }
 
 /** Tiempo ocupado de varios usuarios (clases de cursos activos + bloques), solo como intervalos. */
-export async function ocupadosDeUsuarios(idsUsuario: number[]): Promise<Map<number, Intervalo[]>> {
+export async function ocupadosDeUsuarios(
+  idsUsuario: number[],
+  db: Pick<Prisma.TransactionClient, "horarioCurso" | "bloqueOcupado"> = prisma,
+): Promise<Map<number, Intervalo[]>> {
   const [horarios, bloques] = await Promise.all([
-    prisma.horarioCurso.findMany({
+    db.horarioCurso.findMany({
       where: { curso: { idUsuario: { in: idsUsuario }, activo: true } },
       select: { diaSemana: true, horaInicio: true, horaFin: true, curso: { select: { idUsuario: true } } },
     }),
-    prisma.bloqueOcupado.findMany({
+    db.bloqueOcupado.findMany({
       where: { idUsuario: { in: idsUsuario } },
       select: { idUsuario: true, diaSemana: true, horaInicio: true, horaFin: true },
     }),
@@ -122,8 +126,12 @@ export async function obtenerHorarioCompanero(idVisitante: number, idUsuario: nu
  * integrantes aceptados que no sean observadores (AGENTS.md 8.3: el observador no ve la
  * disponibilidad de nadie).
  */
-export async function obtenerDisponibilidadGrupo(idUsuario: number, idGrupo: number) {
-  const integrantes = await prisma.grupoIntegrante.findMany({
+export async function obtenerDisponibilidadGrupo(
+  idUsuario: number,
+  idGrupo: number,
+  db: Pick<Prisma.TransactionClient, "grupoIntegrante" | "horarioCurso" | "bloqueOcupado"> = prisma,
+) {
+  const integrantes = await db.grupoIntegrante.findMany({
     where: { idGrupo, estadoInvitacion: "aceptada" },
     select: {
       idUsuario: true,
@@ -138,7 +146,7 @@ export async function obtenerDisponibilidadGrupo(idUsuario: number, idGrupo: num
   if (yo.rol === "observador") throw new ErrorDeNegocio("Los observadores no ven la disponibilidad del grupo");
 
   const cuentan = integrantes.filter((integrante) => integrante.rol !== "observador");
-  const ocupados = await ocupadosDeUsuarios(cuentan.map((integrante) => integrante.idUsuario));
+  const ocupados = await ocupadosDeUsuarios(cuentan.map((integrante) => integrante.idUsuario), db);
 
   return cuentan.map((integrante) => ({
     idUsuario: integrante.idUsuario,

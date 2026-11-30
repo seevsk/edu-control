@@ -1,4 +1,6 @@
 import assert from "node:assert/strict";
+import { horaATime } from "../src/lib/dates";
+import { intervalosDeLaSemana, sugerirHuecosFuturos, tieneCruceDeHorario, type Franja } from "../src/lib/disponibilidad";
 import {
   type DatosCierreReunion,
   accionSalaVacia,
@@ -85,5 +87,34 @@ const casiMedianoche = rangoReunirseAhora(t("2026-11-22T23:59:30-05:00"));
 assert.equal(casiMedianoche.inicio.getTime(), t("2026-11-22T23:58:00-05:00").getTime());
 assert.equal(casiMedianoche.fin.getTime(), t("2026-11-22T23:59:00-05:00").getTime());
 assert.ok(casiMedianoche.fin > casiMedianoche.inicio);
+
+// La franja inmediata avisa aunque el bloque empiece después del inicio de la reunión.
+const horariosOcupados = intervalosDeLaSemana([
+  { diaSemana: 1, horaInicio: horaATime("10:45"), horaFin: horaATime("11:15") },
+  { diaSemana: 7, horaInicio: horaATime("22:00"), horaFin: horaATime("08:00") },
+]);
+assert.equal(tieneCruceDeHorario(horariosOcupados, 1, 10 * 60, 11 * 60), true);
+assert.equal(tieneCruceDeHorario(horariosOcupados, 1, 7 * 60 + 30, 8 * 60 + 30), true);
+assert.equal(tieneCruceDeHorario(horariosOcupados, 1, 8 * 60, 9 * 60), false);
+assert.equal(tieneCruceDeHorario(horariosOcupados, 1, 9 * 60 + 45, 10 * 60 + 45), false);
+assert.equal(tieneCruceDeHorario(horariosOcupados, 2, 10 * 60, 11 * 60), false);
+
+// Un hueco común ya pasado no esconde las alternativas futuras.
+const franjas: Franja[][] = [
+  [
+    { diaSemana: 1, inicioMin: 480, finMin: 510, ocupados: [] },
+    { diaSemana: 1, inicioMin: 510, finMin: 540, ocupados: [] },
+  ],
+  [
+    { diaSemana: 2, inicioMin: 600, finMin: 630, ocupados: [2] },
+    { diaSemana: 2, inicioMin: 630, finMin: 660, ocupados: [2] },
+  ],
+];
+assert.deepEqual(sugerirHuecosFuturos(franjas, "2026-11-30", 540, 3), [
+  { diaSemana: 2, fecha: "2026-12-01", inicioMin: 600, finMin: 660, faltan: [2] },
+]);
+assert.deepEqual(sugerirHuecosFuturos(franjas, "2026-11-30", 450, 3), [
+  { diaSemana: 1, fecha: "2026-11-30", inicioMin: 480, finMin: 540, faltan: [] },
+]);
 
 console.log("Verificacion de reuniones: OK");

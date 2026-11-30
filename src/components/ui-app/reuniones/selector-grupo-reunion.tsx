@@ -1,12 +1,10 @@
 "use client";
 
 import { useState } from "react";
-import { useFormStatus } from "react-dom";
-import { LoaderCircle, Video, X } from "lucide-react";
+import { Video, X } from "lucide-react";
 import { useEsMovil } from "@/hooks/use-es-movil";
 import { aOracion } from "@/lib/presentacion";
 import { cn } from "@/lib/utils";
-import { reunirseAhoraAction } from "@/app/(app)/reuniones/actions";
 import { ACCION_MOVIL } from "@/components/ui-app/page-header";
 import { CourseDot } from "@/components/ui-app/course-dot";
 import { Button } from "@/components/ui/button";
@@ -21,31 +19,6 @@ export interface GrupoParaReunirse {
   nombre: string;
   curso: { idCurso: number; nombre: string } | null;
   enCurso: boolean;
-}
-
-function BotonIcono() {
-  const { pending } = useFormStatus();
-  return (
-    <button type="submit" aria-label="Reunirse ahora" aria-disabled={pending} onClick={(e) => pending && e.preventDefault()} className={ACCION_MOVIL}>
-      {pending ? <LoaderCircle className="animate-spin" aria-hidden /> : <Video aria-hidden />}
-    </button>
-  );
-}
-
-function Envio({ movil }: { movil: boolean }) {
-  const { pending } = useFormStatus();
-  return (
-    <button
-      type="submit"
-      aria-disabled={pending}
-      aria-busy={pending}
-      onClick={(e) => pending && e.preventDefault()}
-      className={cn(claseBotonReunion(movil ? "barra" : "m", pending ? "cargando" : "activo"), !movil && "h-[34px]")}
-    >
-      {pending ? <LoaderCircle className="animate-spin" aria-hidden /> : <Video aria-hidden />}
-      {pending ? "Creando sala…" : "Reunirse"}
-    </button>
-  );
 }
 
 /** Opciones de grupo (radio nativo, con la estética del tablero). */
@@ -93,7 +66,7 @@ function Opciones({ grupos, elegido, alElegir }: { grupos: GrupoParaReunirse[]; 
 }
 
 /**
- * "Reunirse ahora" del módulo. Con un solo grupo posible actúa directo; con varios abre el selector
+ * "Reunirse ahora" del módulo. Con varios grupos abre el selector
  * (diálogo en escritorio y tablet, hoja inferior en móvil).
  */
 export function SelectorGrupoReunion({
@@ -113,18 +86,11 @@ export function SelectorGrupoReunion({
   const [elegido, setElegido] = useState(grupos[0]?.idGrupo ?? 0);
 
   if (grupos.length === 0) return null;
-  if (grupos.length === 1 && icono) {
-    return (
-      <form action={reunirseAhoraAction.bind(null, grupos[0].idGrupo)} className={className}>
-        <BotonIcono />
-      </form>
-    );
-  }
   if (grupos.length === 1) {
-    return <BotonReunirseAhora idGrupo={grupos[0].idGrupo} enCurso={grupos[0].enCurso} tamano={tamano} className={className} />;
+    return <BotonReunirseAhora idGrupo={grupos[0].idGrupo} enCurso={grupos[0].enCurso} icono={icono} tamano={tamano} className={className} />;
   }
 
-  const accion = reunirseAhoraAction.bind(null, elegido);
+  const seleccionado = grupos.find((grupo) => grupo.idGrupo === elegido) ?? grupos[0];
   const disparador = icono ? (
     <button type="button" onClick={() => setAbierto(true)} aria-label="Reunirse ahora" className={cn(ACCION_MOVIL, className)}>
       <Video aria-hidden />
@@ -152,14 +118,17 @@ export function SelectorGrupoReunion({
               </SheetClose>
             </div>
             <SheetDescription className="sr-only">Elige el grupo de la reunión</SheetDescription>
-            <form action={accion}>
-              <div className="px-4 pt-1 pb-4">
-                <Opciones grupos={grupos} elegido={elegido} alElegir={setElegido} />
-              </div>
-              <div className="border-t px-4 pt-3 pb-[calc(1.875rem+env(safe-area-inset-bottom))]">
-                <Envio movil />
-              </div>
-            </form>
+            <div className="px-4 pt-1 pb-4">
+              <Opciones grupos={grupos} elegido={seleccionado.idGrupo} alElegir={setElegido} />
+            </div>
+            <div className="border-t px-4 pt-3 pb-[calc(1.875rem+env(safe-area-inset-bottom))]">
+              <BotonReunirseAhora
+                key={seleccionado.idGrupo}
+                idGrupo={seleccionado.idGrupo}
+                enCurso={seleccionado.enCurso}
+                tamano="barra"
+              />
+            </div>
           </SheetContent>
         </Sheet>
       </>
@@ -178,17 +147,20 @@ export function SelectorGrupoReunion({
             </Button>
           </div>
           <DialogDescription className="sr-only">Elige el grupo de la reunión</DialogDescription>
-          <form action={accion}>
-            <div className="px-5 pt-1 pb-4">
-              <Opciones grupos={grupos} elegido={elegido} alElegir={setElegido} />
-            </div>
-            <div className="flex justify-end gap-2 border-t px-5 py-3">
-              <Button type="button" variant="outline" onClick={() => setAbierto(false)} className="h-[34px]">
-                Cancelar
-              </Button>
-              <Envio movil={false} />
-            </div>
-          </form>
+          <div className="px-5 pt-1 pb-4">
+            <Opciones grupos={grupos} elegido={seleccionado.idGrupo} alElegir={setElegido} />
+          </div>
+          <div className="flex justify-end gap-2 border-t px-5 py-3">
+            <Button type="button" variant="outline" onClick={() => setAbierto(false)} className="h-[34px]">
+              Cancelar
+            </Button>
+            <BotonReunirseAhora
+              key={seleccionado.idGrupo}
+              idGrupo={seleccionado.idGrupo}
+              enCurso={seleccionado.enCurso}
+              className="[&>button]:h-[34px]"
+            />
+          </div>
         </DialogContent>
       </Dialog>
     </>

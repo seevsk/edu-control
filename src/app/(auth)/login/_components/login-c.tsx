@@ -27,7 +27,7 @@ function usePaso(activo: boolean) {
   return paso;
 }
 
-export function LoginC({ error, fuenteGoogle }: { error?: string; fuenteGoogle: string }) {
+export function LoginC({ error, fuenteGoogle, hrefGoogle }: { error?: string; fuenteGoogle: string; hrefGoogle: string }) {
   const reducir = useReducedMotion() ?? false;
   const paso = usePaso(!reducir);
 
@@ -67,7 +67,7 @@ export function LoginC({ error, fuenteGoogle }: { error?: string; fuenteGoogle: 
               </p>
             ) : null}
             <motion.a
-              href="/api/auth/google"
+              href={hrefGoogle}
               whileHover={reducir ? undefined : { y: -1 }}
               whileTap={reducir ? undefined : { scale: 0.98 }}
               className={cn(
