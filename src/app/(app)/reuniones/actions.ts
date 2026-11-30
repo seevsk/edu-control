@@ -3,7 +3,7 @@
 import { redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
 import { requerirSesion } from "@/server/auth/session";
-import { crearReunionSchema, idGrupoSchema, idReunionSchema, responderReunionSchema } from "@/lib/validation/reunion";
+import { crearReunionSchema, idGrupoSchema, idReunionSchema, pasoReunionInmediataSchema, responderReunionSchema } from "@/lib/validation/reunion";
 import { mensajeParaUsuario } from "@/lib/errores";
 import * as reunionService from "@/server/services/reunion";
 
@@ -92,16 +92,19 @@ function revalidarReunion(idReunion: number, idGrupo: number) {
   revalidatePath("/calendario");
 }
 
-export async function reunirseAhoraAction(idGrupoCrudo: number) {
+export async function reunirseAhoraAction(idGrupoCrudo: number, pasoCrudo: unknown) {
   const sesion = await requerirSesion();
   const idGrupo = idGrupoSchema.safeParse(idGrupoCrudo);
   if (!idGrupo.success) redirect(con("/reuniones", "error", "Elige un grupo"));
   const volver = `/grupos/${idGrupo.data}/reuniones`;
+  const paso = pasoReunionInmediataSchema.safeParse(pasoCrudo);
+  if (!paso.success) redirect(con(volver, "error", "Acción inválida"));
 
   let idReunion: number;
   let yaExistia: boolean;
   try {
-    const resultado = await reunionService.reunirseAhora(sesion.idUsuario, idGrupo.data);
+    const resultado = await reunionService.reunirseAhora(sesion.idUsuario, idGrupo.data, paso.data);
+    if (resultado.disponibilidad) return resultado.disponibilidad;
     idReunion = resultado.idReunion;
     yaExistia = resultado.yaExistia;
     await reunionService.registrarEntrada(sesion.idUsuario, idReunion);

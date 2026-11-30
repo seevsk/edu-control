@@ -143,7 +143,7 @@ export function validarFechaLimiteTarea(fechaLimite: Date | null, fechaLimiteGru
 }
 
 /** Para el "Inicio": tareas activas asignadas al usuario en cualquiera de sus grupos. */
-export async function listarTareasAsignadasAlUsuario(idUsuario: number, limite = 8) {
+export async function listarTareasAsignadasAlUsuario(idUsuario: number, limite: number | null = 8) {
   return prisma.tarea.findMany({
     where: {
       idAsignado: idUsuario,
@@ -154,6 +154,12 @@ export async function listarTareasAsignadasAlUsuario(idUsuario: number, limite =
       },
     },
     include: {
+      historial: {
+        where: { accion: "estado" },
+        select: { valorAnterior: true },
+        orderBy: [{ fecha: "desc" }, { idHistorial: "desc" }],
+        take: 1,
+      },
       grupo: {
         include: {
           evaluacion: { include: { curso: true } },
@@ -168,7 +174,7 @@ export async function listarTareasAsignadasAlUsuario(idUsuario: number, limite =
       },
     },
     orderBy: [{ fechaLimite: "asc" }, { fechaCreacion: "desc" }],
-    take: limite,
+    take: limite ?? undefined,
   });
 }
 
@@ -194,21 +200,22 @@ export async function listarTareasPorRevisar(idUsuario: number, limite = 20) {
 export async function listarTareasDelGrupo(
   idUsuario: number,
   idGrupo: number,
-  filtros: { estado?: EstadoTarea; idAsignado?: number; q?: string; foco?: "abiertas" | "mias" | "sin_asignar" | "vencidas" } = {},
+  filtros: { estado?: EstadoTarea; idAsignado?: number | "sin"; q?: string; foco?: "abiertas" | "mias" | "sin_asignar" | "vencidas" } = {},
 ) {
   await requerirIntegranteActivo(idUsuario, idGrupo);
   const parseo = filtrosTareaSchema.safeParse({ ...filtros, asignado: filtros.idAsignado });
   if (!parseo.success) throw new ErrorDeNegocio("Los filtros de tareas no son válidos");
   const { estado, asignado, q, foco } = parseo.data;
+  const consulta = q.replace(/[\\%_]/g, "\\$&");
   const condiciones = [
     // Las descartadas solo aparecen cuando se filtran explicitamente.
     estado ? { estado } : { estado: { not: "descartada" as const } },
     asignado === "sin" ? { idAsignado: null } : asignado ? { idAsignado: asignado } : {},
-    q
+    consulta
       ? {
           OR: [
-            { titulo: { contains: q, mode: "insensitive" as const } },
-            { descripcion: { contains: q, mode: "insensitive" as const } },
+            { titulo: { contains: consulta, mode: "insensitive" as const } },
+            { descripcion: { contains: consulta, mode: "insensitive" as const } },
           ],
         }
       : {},

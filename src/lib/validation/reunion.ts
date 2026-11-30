@@ -42,3 +42,4 @@ export const responderReunionSchema = z.object({
 
 export const idReunionSchema = z.coerce.number().int().positive();
 export const idGrupoSchema = z.coerce.number().int().positive();
+export const pasoReunionInmediataSchema = z.enum(["revisar", "confirmar"]);

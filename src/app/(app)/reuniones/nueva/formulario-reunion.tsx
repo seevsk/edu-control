@@ -7,7 +7,7 @@ import { CalendarDays, CalendarPlus, CircleAlert, Clock, Link2, MapPin, RotateCw
 import { DIAS_CORTOS, OPCIONES_HORA, diaSemanaISO } from "@/lib/calendario";
 import { fechaCorta, formatoHora } from "@/lib/formato-fecha";
 import { cn } from "@/lib/utils";
-import type { Intervalo } from "@/lib/disponibilidad";
+import { tieneCruceDeHorario, type Intervalo } from "@/lib/disponibilidad";
 import { SubmitButton } from "@/components/submit-button";
 import { Switch } from "@/components/ui/switch";
 import { FilaDesplazable } from "@/components/ui-app/fila-desplazable";
@@ -94,14 +94,14 @@ export function FormularioReunion({
   let chocan: string[] | null = null;
   let reunionesQueChocan: string[] | null = null;
   if (idGrupo && fecha && !finAntesDeInicio) {
-    const base = (diaSemanaISO(fecha) - 1) * 24 * 60;
-    const desde = base + aMinutos(inicio);
-    const hasta = base + aMinutos(fin);
+    const diaSemana = diaSemanaISO(fecha);
+    const inicioMin = aMinutos(inicio);
+    const finMin = aMinutos(fin);
     chocan = integrantes
-      .filter((i) => i.ocupados.some(([a, b]) => a < hasta && b > desde))
+      .filter((i) => tieneCruceDeHorario(i.ocupados, diaSemana, inicioMin, finMin))
       .map((i) => i.nombre);
     reunionesQueChocan = reunionesProgramadas
-      .filter((reunion) => reunion.fecha === fecha && reunion.inicioMin < aMinutos(fin) && reunion.finMin > aMinutos(inicio))
+      .filter((reunion) => reunion.fecha === fecha && reunion.inicioMin < finMin && reunion.finMin > inicioMin)
       .map((reunion) => reunion.titulo);
   }
 

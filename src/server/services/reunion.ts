@@ -1,7 +1,8 @@
 import { randomBytes } from "node:crypto";
 import { prisma } from "@/server/db/client";
 import { ErrorDeNegocio } from "@/lib/errores";
-import { etiquetaFechaLarga, etiquetaMinutos } from "@/lib/calendario";
+import { diaSemanaISO, etiquetaFechaLarga, etiquetaMinutos, fechaEnZonaLimaISO, minutosDelDiaLima } from "@/lib/calendario";
+import { tieneCruceDeHorario } from "@/lib/disponibilidad";
 import { duracionMinutos, hora } from "@/lib/formato-fecha";
 import {
   APERTURA_MIN,
@@ -19,7 +20,8 @@ import {
 import { notificarVarios, type DatosNotificacion } from "@/server/notifications/crear-notificacion";
 import { plantillasNotificacion } from "@/server/notifications/templates";
 import { proveedorVideo, type CredencialesSala } from "@/server/video";
-import type { crearReunionSchema } from "@/lib/validation/reunion";
+import { obtenerDisponibilidadGrupo } from "@/server/services/disponibilidad";
+import type { crearReunionSchema, pasoReunionInmediataSchema } from "@/lib/validation/reunion";
 import type { Prisma } from "../../../generated/prisma/client";
 import type { z } from "zod";
 
@@ -279,18 +281,14 @@ export async function crearReunion(idUsuario: number, idGrupo: number, datos: z.
   return reunion;
 }
 
-/**
- * "Reunirse ahora": empieza ya y dura 1 h. Solo una reunion activa por grupo: si ya hay una con
- * la sala abierta, se devuelve esa. No envia `reunion_programada`: el aviso sera `reunion_iniciada`.
- */
+/** Reutiliza una sala abierta o consulta la disponibilidad antes de crear una nueva. */
 export async function reunirseAhora(
   idUsuario: number,
   idGrupo: number,
-): Promise<{ idReunion: number; yaExistia: boolean; iniciador: string | null }> {
+  paso: z.infer<typeof pasoReunionInmediataSchema>,
+) {
   const { grupo } = await requerirParticipante(idUsuario, idGrupo);
   if (grupo.estado !== "activo") throw new ErrorDeNegocio("El grupo está finalizado");
-
-  const participantes = await participantesDe(idGrupo);
 
   // Si la reunion anterior quedo abandonada (sala vacia), se cierra y se crea una nueva.
   await cerrarSalasVacias([idGrupo]);
@@ -327,6 +325,26 @@ export async function reunirseAhora(
 
     // 1 h, recortada a 23:59 (Lima) para no cruzar la medianoche.
     const { inicio, fin } = rangoReunirseAhora(ahora);
+    if (paso === "revisar") {
+      const integrantes = await obtenerDisponibilidadGrupo(idUsuario, idGrupo, tx);
+      const diaSemana = diaSemanaISO(fechaEnZonaLimaISO(inicio));
+      const inicioMin = minutosDelDiaLima(inicio);
+      const finMin = minutosDelDiaLima(fin);
+      return {
+        disponibilidad: {
+          horario: `${hora(inicio)} - ${hora(fin)}`,
+          integrantes: integrantes.map((integrante) => ({
+            idUsuario: integrante.idUsuario,
+            nombre: nombreDe(integrante),
+            estado: integrante.ocupados.length === 0
+              ? "sin_horario" as const
+              : tieneCruceDeHorario(integrante.ocupados, diaSemana, inicioMin, finMin) ? "ocupado" as const : "libre" as const,
+          })),
+        },
+      };
+    }
+
+    const participantes = await participantesDe(idGrupo, tx);
     const creada = await tx.reunion.create({
       data: {
         idGrupo,

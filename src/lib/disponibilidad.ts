@@ -1,4 +1,4 @@
-import { diaSemanaISO, fechaEnZonaLimaISO, minutosDelDiaLima } from "@/lib/calendario";
+import { diaSemanaISO, fechaEnZonaLimaISO, minutosDelDiaLima, proximaFechaDelDia } from "@/lib/calendario";
 
 /**
  * Disponibilidad comun de un grupo, calculada (nunca guardada, AGENTS.md 8.5). Trabaja sobre la
@@ -50,18 +50,20 @@ export type Franja = {
 
 export const VENTANA_POR_DEFECTO = { desdeMin: 7 * 60, hastaMin: 23 * 60, pasoMin: 30 };
 
+export function tieneCruceDeHorario(ocupados: Intervalo[], diaSemana: number, inicioMin: number, finMin: number): boolean {
+  const base = (diaSemana - 1) * MIN_DIA;
+  return ocupados.some(([inicio, fin]) => inicio < base + finMin && fin > base + inicioMin);
+}
+
 /** Franjas de `pasoMin` dentro de la ventana diaria, por cada dia de la semana (7 listas). */
 export function mapaDeDisponibilidad(integrantes: Integrante[], ventana = VENTANA_POR_DEFECTO): Franja[][] {
   return Array.from({ length: 7 }, (_, i) => {
     const diaSemana = i + 1;
-    const base = i * MIN_DIA;
     const franjas: Franja[] = [];
     for (let inicioMin = ventana.desdeMin; inicioMin < ventana.hastaMin; inicioMin += ventana.pasoMin) {
       const finMin = Math.min(inicioMin + ventana.pasoMin, ventana.hastaMin);
-      const desde = base + inicioMin;
-      const hasta = base + finMin;
       const ocupados = integrantes
-        .filter((integrante) => integrante.ocupados.some(([a, b]) => a < hasta && b > desde))
+        .filter((integrante) => tieneCruceDeHorario(integrante.ocupados, diaSemana, inicioMin, finMin))
         .map((integrante) => integrante.idUsuario);
       franjas.push({ diaSemana, inicioMin, finMin, ocupados });
     }
@@ -106,6 +108,23 @@ export function huecos(mapa: Franja[][], { minimoMin = 60, toleranciaFaltantes =
   }
 
   return resultado;
+}
+
+/** Busca huecos que aún se pueden programar antes de relajar el requisito de asistencia. */
+export function sugerirHuecosFuturos(mapa: Franja[][], hoyISO: string, ahoraMin: number, total: number) {
+  const duracion = 60;
+  const proximaMediaHora = Math.ceil((ahoraMin + 1) / 30) * 30;
+  const futuros = (toleranciaFaltantes: number) =>
+    huecos(mapa, { minimoMin: duracion, toleranciaFaltantes }).flatMap((hueco) => {
+      const fecha = proximaFechaDelDia(hoyISO, hueco.diaSemana);
+      const inicioMin = fecha === hoyISO ? Math.max(hueco.inicioMin, proximaMediaHora) : hueco.inicioMin;
+      const finMin = inicioMin + duracion;
+      return finMin <= hueco.finMin ? [{ ...hueco, fecha, inicioMin, finMin }] : [];
+    });
+
+  const comunes = futuros(0);
+  const elegidos = comunes.length || total <= 2 ? comunes : futuros(1);
+  return elegidos.sort((a, b) => a.fecha.localeCompare(b.fecha) || a.inicioMin - b.inicioMin);
 }
 
 /** Dias en los que nadie tiene nada dentro de la ventana. */

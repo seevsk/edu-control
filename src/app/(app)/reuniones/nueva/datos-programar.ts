@@ -5,10 +5,9 @@ import {
   etiquetaMinutos,
   fechaEnZonaLimaISO,
   minutosDelDiaLima,
-  proximaFechaDelDia,
   sumarDiasISO,
 } from "@/lib/calendario";
-import { bloquearReunionesParaTodos, huecos, mapaDeDisponibilidad } from "@/lib/disponibilidad";
+import { bloquearReunionesParaTodos, mapaDeDisponibilidad, sugerirHuecosFuturos } from "@/lib/disponibilidad";
 import type { Sugerencia } from "./formulario-reunion";
 
 const HORA = /^([01]\d|2[0-3]):[0-5]\d$/;
@@ -57,27 +56,15 @@ export async function cargarDatosProgramar(idUsuario: number, idGrupo: number | 
   const nombres = new Map(integrantesBase.map((i) => [i.idUsuario, i.idUsuario === idUsuario ? "ti" : i.nombre]));
   const mapa = idGrupo ? mapaDeDisponibilidad(integrantesConReuniones) : null;
 
-  let sugerencias: Sugerencia[] = [];
-  if (mapa) {
-    const comunes = huecos(mapa);
-    const base = comunes.length > 0 ? comunes : total > 2 ? huecos(mapa, { toleranciaFaltantes: 1 }) : [];
-    sugerencias = base
-      .map((hueco): Sugerencia | null => {
-        const dia = proximaFechaDelDia(hoyISO, hueco.diaSemana);
-        const desde = dia === hoyISO ? Math.max(hueco.inicioMin, Math.ceil((ahoraMin + 1) / 30) * 30) : hueco.inicioMin;
-        if (desde + 60 > hueco.finMin) return null;
-        return {
-          fecha: dia,
-          inicio: hhmm(desde),
-          fin: hhmm(desde + 60),
-          etiqueta: `${DIAS_CORTOS[hueco.diaSemana - 1]} ${Number(dia.slice(8))} · ${etiquetaMinutos(desde)} - ${etiquetaMinutos(desde + 60)}`,
-          faltan: hueco.faltan.map((id) => nombres.get(id) ?? "").join(", ") || null,
-        };
-      })
-      .filter((sugerencia): sugerencia is Sugerencia => sugerencia !== null)
-      .sort((a, b) => (a.fecha + a.inicio).localeCompare(b.fecha + b.inicio))
-      .slice(0, 8);
-  }
+  const sugerencias: Sugerencia[] = mapa ? sugerirHuecosFuturos(mapa, hoyISO, ahoraMin, total)
+    .slice(0, 8)
+    .map(({ fecha, diaSemana, inicioMin, finMin, faltan }) => ({
+      fecha,
+      inicio: hhmm(inicioMin),
+      fin: hhmm(finMin),
+      etiqueta: `${DIAS_CORTOS[diaSemana - 1]} ${Number(fecha.slice(8))} · ${etiquetaMinutos(inicioMin)} - ${etiquetaMinutos(finMin)}`,
+      faltan: faltan.map((id) => nombres.get(id) ?? "").join(", ") || null,
+    })) : [];
 
   return {
     hoyISO,

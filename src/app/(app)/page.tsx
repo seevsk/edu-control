@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import type { ReactNode } from "react";
 import Link from "next/link";
 import { requerirSesion } from "@/server/auth/session";
 import { listarTareasAsignadasAlUsuario, listarTareasPorRevisar } from "@/server/services/tarea";
@@ -6,7 +7,7 @@ import { listarCursos } from "@/server/services/curso";
 import { listarInvitacionesPendientes, listarMisGrupos } from "@/server/services/grupo";
 import { obtenerCalendarioEntre } from "@/server/services/calendario";
 import { horaLima, timeAHora } from "@/lib/dates";
-import { diaMesCorto, diaSemanaISO, diasHasta, etiquetaFechaLarga, fechaEnZonaLimaISO, sumarDiasISO } from "@/lib/calendario";
+import { diaMesCorto, diaSemanaISO, etiquetaFechaLarga, fechaEnZonaLimaISO, sumarDiasISO } from "@/lib/calendario";
 import { aOracion, colorCurso } from "@/lib/presentacion";
 import { nombreCorto } from "@/lib/nombres";
 import { EncabezadoMovil, PaginaCompleta, PageHeader } from "@/components/ui-app/page-header";
@@ -16,6 +17,8 @@ import { Toast } from "@/components/toast";
 import { cookies } from "next/headers";
 import { nombrePila } from "@/lib/nombres";
 import { obtenerPerfilCompleto } from "@/server/services/perfil";
+import { evaluacionAbierta } from "@/lib/estado-evaluacion";
+import { fechaCorta } from "@/lib/formato-fecha";
 import { Bienvenida } from "./_components/bienvenida";
 import { COOKIE_BIENVENIDA } from "./_components/bienvenida-cookie";
 
@@ -36,7 +39,7 @@ interface ItemAgenda {
   href: string;
 }
 
-function Seccion({ titulo, cantidad, children }: { titulo: string; cantidad: number; children: React.ReactNode }) {
+function Seccion({ titulo, cantidad, children }: { titulo: string; cantidad: number; children: ReactNode }) {
   return (
     <section aria-label={titulo}>
       <h2 className="flex items-center gap-2 border-b border-border-subtle px-4 pt-5 pb-2 text-[13px] font-semibold text-muted-foreground sm:px-8 md:h-10 md:border-border md:bg-muted md:py-0 md:font-medium md:text-foreground">
@@ -48,8 +51,22 @@ function Seccion({ titulo, cantidad, children }: { titulo: string; cantidad: num
   );
 }
 
-function Vacio({ children }: { children: React.ReactNode }) {
+function Vacio({ children }: { children: ReactNode }) {
   return <p className="border-b px-4 py-4 text-[13px] text-subtle-foreground sm:px-8">{children}</p>;
+}
+
+function FilaPrioridad({ href, titulo, detalle, accion }: { href: string; titulo: string; detalle?: ReactNode; accion?: string }) {
+  return (
+    <li>
+      <Link href={href} className="flex min-h-[60px] items-center gap-3 border-b border-border-subtle px-4 py-2.5 text-[15px] hover:bg-muted sm:px-8 md:min-h-[52px] md:py-2 md:text-[13px]">
+        <span className="flex min-w-0 flex-1 flex-col gap-0.5">
+          <span className="truncate">{titulo}</span>
+          {detalle && <span className="flex items-center gap-1.5 truncate text-[13px] text-subtle-foreground md:text-xs">{detalle}</span>}
+        </span>
+        {accion && <span className="shrink-0 text-xs text-muted-foreground">{accion}</span>}
+      </Link>
+    </li>
+  );
 }
 
 export default async function InicioPage({ searchParams }: { searchParams: Promise<{ toast?: string }> }) {
@@ -58,7 +75,7 @@ export default async function InicioPage({ searchParams }: { searchParams: Promi
   const ahora = new Date();
   const hoyISO = fechaEnZonaLimaISO(ahora);
   const [mias, porRevisar, cursos, grupos, invitaciones, agenda, usuario, galletas] = await Promise.all([
-    listarTareasAsignadasAlUsuario(sesion.idUsuario, 50),
+    listarTareasAsignadasAlUsuario(sesion.idUsuario, null),
     listarTareasPorRevisar(sesion.idUsuario),
     listarCursos(sesion.idUsuario),
     listarMisGrupos(sesion.idUsuario),
@@ -76,22 +93,52 @@ export default async function InicioPage({ searchParams }: { searchParams: Promi
     </>
   );
 
-  const aFila = (tarea: (typeof mias)[number]): FilaTarea => ({
+  type TareaPropia = (typeof mias)[number];
+  const devuelta = (tarea: TareaPropia) =>
+    tarea.estado === "en_progreso" && tarea.historial[0]?.valorAnterior === "en_revision";
+  const hrefTarea = (tarea: TareaPropia) => `/grupos/${tarea.idGrupo}?tarea=${tarea.idTarea}`;
+  const aFila = (tarea: TareaPropia): FilaTarea => ({
     idTarea: tarea.idTarea,
     titulo: tarea.titulo,
     estado: tarea.estado,
     fechaLimite: tarea.fechaLimite,
     asignado: null,
+    nota: devuelta(tarea) ? "Devuelta" : undefined,
     detalle: detalleGrupo(tarea.grupo),
   });
-  const teToca = mias.filter((tarea) => tarea.estado !== "en_revision");
   const esperandoOtros = mias.filter((tarea) => tarea.estado === "en_revision");
-  const entregasHoy = teToca.filter((tarea) => tarea.fechaLimite && diasHasta(tarea.fechaLimite, ahora) === 0 && tarea.fechaLimite > ahora).length;
+  const hastaManana = new Date(`${sumarDiasISO(hoyISO, 1)}T00:00:00-05:00`);
+  const teToca = mias.filter((tarea) => tarea.estado !== "en_revision");
+  const tareasConAccion = teToca.filter((tarea) => devuelta(tarea) && (!tarea.fechaLimite || tarea.fechaLimite >= hastaManana));
+  const otrasTareas = teToca.filter((tarea) => !devuelta(tarea) && (!tarea.fechaLimite || tarea.fechaLimite >= hastaManana));
+  const prioridades = [
+    ...teToca.flatMap((tarea) => tarea.fechaLimite && tarea.fechaLimite < hastaManana
+      ? [{
+          fecha: tarea.fechaLimite,
+          fila: <TaskRow key={`tarea-${tarea.idTarea}`} tarea={aFila(tarea)} href={hrefTarea(tarea)} ahora={ahora} alta conAvatar={false} />,
+        }]
+      : []),
+    ...cursos.flatMap((curso) => curso.evaluaciones
+      .filter((evaluacion) => evaluacionAbierta(evaluacion.estado) && evaluacion.fechaCierre < hastaManana)
+      .map((evaluacion) => ({
+        fecha: evaluacion.fechaCierre,
+        fila: <FilaPrioridad
+          key={`evaluacion-${evaluacion.idEvaluacion}`}
+          href={`/cursos/${curso.idCurso}?evaluacion=${evaluacion.idEvaluacion}`}
+          titulo={evaluacion.nombre}
+          detalle={`Evaluación · ${aOracion(curso.nombre)}`}
+          accion={`${fechaCorta(evaluacion.fechaCierre, { ahora })} · ${horaLima(evaluacion.fechaCierre)}`}
+        />,
+      }))),
+  ].sort((a, b) => a.fecha.getTime() - b.fecha.getTime());
+  const vencidas = prioridades.filter((item) => item.fecha <= ahora);
+  const vencenHoy = prioridades.filter((item) => item.fecha > ahora);
+  const requierenAccion = tareasConAccion.length + porRevisar.length + invitaciones.length;
 
   const resumen = [
-    entregasHoy ? `tienes ${entregasHoy} ${entregasHoy === 1 ? "entrega" : "entregas"} hoy` : null,
-    porRevisar.length ? `${porRevisar.length} ${porRevisar.length === 1 ? "revisión pendiente" : "revisiones pendientes"}` : null,
-    invitaciones.length ? `${invitaciones.length} ${invitaciones.length === 1 ? "invitación" : "invitaciones"} por responder` : null,
+    vencenHoy.length ? `${vencenHoy.length} ${vencenHoy.length === 1 ? "vence" : "vencen"} hoy` : null,
+    vencidas.length ? `${vencidas.length} ${vencidas.length === 1 ? "pendiente vencido" : "pendientes vencidos"}` : null,
+    requierenAccion ? `${requierenAccion} ${requierenAccion === 1 ? "requiere" : "requieren"} tu acción` : null,
   ].filter(Boolean);
 
   const etiquetaDia = (fechaISO: string) => {
@@ -155,10 +202,11 @@ export default async function InicioPage({ searchParams }: { searchParams: Promi
       titulo: reunion.titulo,
       tipo: "Reunión",
       color: "var(--cat-reunion)",
-      href: `/grupos/${reunion.idGrupo}/reuniones`,
+      href: `/reuniones/${reunion.idReunion}`,
     });
   }
   const proximas = items.sort((a, b) => a.orden - b.orden).slice(0, MAX_AGENDA);
+  const proximaReunion = items.find((item) => item.tipo === "Reunión");
   // Guía de primer ingreso: visible hasta completar los tres pasos o hasta que el usuario la oculte.
   const perfil = usuario.perfil;
   const datosBienvenida = {
@@ -187,43 +235,51 @@ export default async function InicioPage({ searchParams }: { searchParams: Promi
       <div className="flex flex-1 flex-wrap">
         <div className="min-w-0 flex-[999_1_480px]">
 
-          <Seccion titulo="Te toca" cantidad={teToca.length}>
-            {teToca.length ? (
+          {vencenHoy.length > 0 && (
+            <Seccion titulo="Vence hoy" cantidad={vencenHoy.length}><ul>{vencenHoy.map(({ fila }) => fila)}</ul></Seccion>
+          )}
+          {vencidas.length > 0 && (
+            <Seccion titulo="Vencido pendiente" cantidad={vencidas.length}><ul>{vencidas.map(({ fila }) => fila)}</ul></Seccion>
+          )}
+          <Seccion titulo="Requiere tu acción" cantidad={requierenAccion}>
+            {requierenAccion ? (
               <ul>
-                {teToca.map((tarea) => (
-                  <TaskRow key={tarea.idTarea} tarea={aFila(tarea)} href={`/grupos/${tarea.idGrupo}?tarea=${tarea.idTarea}`} ahora={ahora} alta conAvatar={false} />
+                {invitaciones.length > 0 && (
+                  <FilaPrioridad
+                    href="/notificaciones?filtro=invitaciones"
+                    titulo={invitaciones.length === 1 ? "Tienes una invitación por responder" : `Tienes ${invitaciones.length} invitaciones por responder`}
+                    accion="Ver invitaciones"
+                  />
+                )}
+                {tareasConAccion.map((tarea) => (
+                  <TaskRow key={tarea.idTarea} tarea={aFila(tarea)} href={hrefTarea(tarea)} ahora={ahora} alta conAvatar={false} />
                 ))}
-              </ul>
-            ) : (
-              <Vacio>Cuando te asignen una tarea en algún grupo aparecerá aquí, ordenada por su fecha límite.</Vacio>
-            )}
-          </Seccion>
-
-          <Seccion titulo="Esperando tu revisión" cantidad={porRevisar.length}>
-            {porRevisar.length ? (
-              <ul>
                 {porRevisar.map((tarea) => (
-                  <li key={tarea.idTarea}>
-                    <Link
-                      href={`/grupos/${tarea.grupo.idGrupo}?tarea=${tarea.idTarea}`}
-                      className="flex min-h-[60px] items-center gap-3 border-b border-border-subtle px-4 py-2.5 text-[15px] hover:bg-muted sm:px-8 md:min-h-[52px] md:py-2 md:text-[13px]"
-                    >
-                      <span className="flex min-w-0 flex-1 flex-col gap-0.5">
-                        <span className="truncate">{tarea.titulo}</span>
-                        <span className="flex items-center gap-1.5 truncate text-[13px] text-subtle-foreground md:text-xs">
-                          {detalleGrupo(tarea.grupo)}
-                          {tarea.asignado ? ` · ${nombreCorto(tarea.asignado.nombre, tarea.asignado.apellidos)} la terminó` : ""}
-                          {tarea.fechaTerminada ? ` el ${diaMesCorto(fechaEnZonaLimaISO(tarea.fechaTerminada))}` : ""}
-                        </span>
-                      </span>
-                      <span className="inline-flex h-8 shrink-0 items-center rounded-full border border-input px-3 text-[13px] md:h-7 md:rounded-md md:px-2.5">Revisar</span>
-                    </Link>
-                  </li>
+                  <FilaPrioridad
+                    key={`revision-${tarea.idTarea}`}
+                    href={`/grupos/${tarea.grupo.idGrupo}?tarea=${tarea.idTarea}`}
+                    titulo={tarea.titulo}
+                    detalle={<>{detalleGrupo(tarea.grupo)}
+                      {tarea.asignado ? ` · ${nombreCorto(tarea.asignado.nombre, tarea.asignado.apellidos)} la terminó` : ""}
+                      {tarea.fechaTerminada ? ` el ${diaMesCorto(fechaEnZonaLimaISO(tarea.fechaTerminada))}` : ""}
+                    </>}
+                    accion="Revisar"
+                  />
                 ))}
               </ul>
-            ) : (
-              <Vacio>Cuando alguien envíe una entrega en un grupo que lideras, aparecerá aquí para que la apruebes o la devuelvas.</Vacio>
-            )}
+            ) : <Vacio>Estás al día con tus revisiones, devoluciones e invitaciones.</Vacio>}
+          </Seccion>
+          {proximaReunion && (
+            <Seccion titulo="Próxima reunión" cantidad={1}>
+              <ul>
+                <FilaPrioridad href={proximaReunion.href} titulo={proximaReunion.titulo} detalle={`${proximaReunion.dia} · ${proximaReunion.hora}`} accion="Ver reunión" />
+              </ul>
+            </Seccion>
+          )}
+          <Seccion titulo="Otras tareas asignadas" cantidad={otrasTareas.length}>
+            {otrasTareas.length ? (
+              <ul>{otrasTareas.map((tarea) => <TaskRow key={tarea.idTarea} tarea={aFila(tarea)} href={hrefTarea(tarea)} ahora={ahora} alta conAvatar={false} />)}</ul>
+            ) : <Vacio>No tienes otras tareas asignadas.</Vacio>}
           </Seccion>
 
           <Seccion titulo="Esperando a otros" cantidad={esperandoOtros.length}>

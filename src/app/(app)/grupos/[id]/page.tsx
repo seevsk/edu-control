@@ -1,7 +1,7 @@
 import { metadataDeGrupo } from "./_components/metadata";
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { ChevronDown, Plus, SlidersHorizontal, X } from "lucide-react";
+import { ChevronDown, Plus, Search, SlidersHorizontal, X } from "lucide-react";
 import { requerirSesion } from "@/server/auth/session";
 import { obtenerGrupoDelUsuario } from "@/server/services/grupo";
 import { listarTareasDelGrupo, obtenerTareaDelGrupo } from "@/server/services/tarea";
@@ -39,6 +39,11 @@ import { crearTareaAction } from "./tareas/actions";
 /** Orden de la lista: lo que se esta moviendo primero, lo cerrado al final. */
 const ORDEN_LISTA: EstadoTarea[] = ["en_progreso", "en_revision", "pendiente", "completada"];
 const CAMPO = "flex flex-col gap-1.5 text-[13px] font-medium";
+const ACCESOS = [
+  { foco: "mias", texto: "Mis tareas" },
+  { foco: "vencidas", texto: "Vencidas" },
+  { foco: "sin_asignar", texto: "Sin responsable" },
+] as const;
 
 function texto(valor: string | string[] | undefined) {
   return typeof valor === "string" ? valor : undefined;
@@ -60,11 +65,16 @@ export default async function GrupoTareasPage({
   const sesion = await requerirSesion();
 
   const parametros = await searchParams;
-  const filtros = filtrosTareaSchema.safeParse({ estado: texto(parametros.estado), asignado: texto(parametros.asignado) });
-  const estado = filtros.success ? filtros.data.estado || undefined : undefined;
-  const asignado = filtros.success ? filtros.data.asignado || undefined : undefined;
+  const filtros = filtrosTareaSchema.safeParse({
+    estado: texto(parametros.estado),
+    asignado: texto(parametros.asignado),
+    q: texto(parametros.q),
+    foco: texto(parametros.foco),
+  });
+  const { estado = "", asignado = "", q = "", foco = "" } = filtros.success ? filtros.data : {};
   const vista = texto(parametros.vista) === "tablero" ? "tablero" : "lista";
-  const filtrosActuales: FiltrosTarea = { vista, estado, asignado };
+  const filtrosActuales: FiltrosTarea = { vista, estado, asignado, q, foco };
+  const hayFiltros = Boolean(estado || asignado || q || foco);
   const idTareaAbierta = idRegistroSchema.safeParse(texto(parametros.tarea));
   const abrirNueva = texto(parametros.nueva) === "1";
   const error = texto(parametros.error);
@@ -75,14 +85,17 @@ export default async function GrupoTareasPage({
   const { grupo, rolActual } = datos;
   const puedeGestionar = rolActual !== "observador" && grupo.estado === "activo";
 
-  const [todas, descartadas, tareaAbierta] = await Promise.all([
+  const [todas, filtradas, tareaAbierta] = await Promise.all([
     listarTareasDelGrupo(sesion.idUsuario, idGrupo),
-    estado === "descartada" ? listarTareasDelGrupo(sesion.idUsuario, idGrupo, { estado: "descartada" }) : Promise.resolve([]),
+    hayFiltros ? listarTareasDelGrupo(sesion.idUsuario, idGrupo, {
+      estado: estado || undefined,
+      idAsignado: asignado || undefined,
+      q,
+      foco: foco || undefined,
+    }) : null,
     idTareaAbierta.success ? obtenerTareaDelGrupo(sesion.idUsuario, idGrupo, idTareaAbierta.data).catch(() => null) : Promise.resolve(null),
   ]);
-  const visibles = (estado === "descartada" ? descartadas : todas).filter(
-    (tarea) => (!estado || tarea.estado === estado) && (!asignado || tarea.idAsignado === (asignado === "sin" ? null : asignado)),
-  );
+  const visibles = filtradas ?? todas;
 
   const ahora = new Date();
   const completadas = todas.filter((tarea) => tarea.estado === "completada").length;
@@ -95,6 +108,8 @@ export default async function GrupoTareasPage({
       vista: vista === "tablero" ? "tablero" : undefined,
       estado,
       asignado: asignado ? String(asignado) : undefined,
+      q,
+      foco,
       ...cambios,
     };
     for (const [clave, valor] of Object.entries(base)) if (valor) destino.set(clave, valor);
@@ -103,6 +118,7 @@ export default async function GrupoTareasPage({
   }
   const hrefCerrar = href({});
   const hrefTarea = (idTarea: number) => href({ tarea: String(idTarea) });
+  const focoDeResponsable = foco === "mias" || foco === "sin_asignar";
 
   const filas = visibles.map((tarea) => ({
     idTarea: tarea.idTarea,
@@ -181,14 +197,14 @@ export default async function GrupoTareasPage({
           </DropdownMenuTrigger>
           <DropdownMenuContent align="start">
             <DropdownMenuItem asChild>
-              <Link href={href({ asignado: "sin" })} scroll={false}>
+              <Link href={href({ asignado: "sin", foco: focoDeResponsable ? undefined : foco })} scroll={false}>
                 <UserAvatar usuario={null} tamano="xs" />
                 Sin asignar
               </Link>
             </DropdownMenuItem>
             {asignables.map((integrante) => (
               <DropdownMenuItem key={integrante.idUsuario} asChild>
-                <Link href={href({ asignado: String(integrante.idUsuario) })} scroll={false}>
+                <Link href={href({ asignado: String(integrante.idUsuario), foco: focoDeResponsable ? undefined : foco })} scroll={false}>
                   <UserAvatar usuario={integrante.usuario} tamano="xs" />
                   {nombreCorto(integrante.usuario.nombre, integrante.usuario.apellidos)}
                 </Link>
@@ -223,7 +239,7 @@ export default async function GrupoTareasPage({
         {/* Móvil: un solo botón con los dos filtros. */}
         <DropdownMenu>
           <DropdownMenuTrigger asChild>
-            <Button variant="ghost" size="icon" className={`-mr-2 size-10 md:hidden ${estado || asignado ? "text-foreground" : "text-muted-foreground"}`} aria-label={estado || asignado ? "Filtrar (hay filtros activos)" : "Filtrar"}>
+            <Button variant="ghost" size="icon" className={`-mr-2 size-10 md:hidden ${hayFiltros ? "text-foreground" : "text-muted-foreground"}`} aria-label={hayFiltros ? "Filtrar (hay filtros activos)" : "Filtrar"}>
               <SlidersHorizontal aria-hidden />
             </Button>
           </DropdownMenuTrigger>
@@ -237,29 +253,64 @@ export default async function GrupoTareasPage({
             <DropdownMenuSeparator />
             <DropdownMenuLabel className="text-xs font-normal text-muted-foreground">Responsable</DropdownMenuLabel>
             <DropdownMenuItem asChild className="min-h-10">
-              <Link href={href({ asignado: "sin" })} scroll={false}>
+              <Link href={href({ asignado: "sin", foco: focoDeResponsable ? undefined : foco })} scroll={false}>
                 <UserAvatar usuario={null} tamano="xs" />
                 Sin asignar
               </Link>
             </DropdownMenuItem>
             {asignables.map((integrante) => (
               <DropdownMenuItem key={integrante.idUsuario} asChild className="min-h-10">
-                <Link href={href({ asignado: String(integrante.idUsuario) })} scroll={false}>
+                <Link href={href({ asignado: String(integrante.idUsuario), foco: focoDeResponsable ? undefined : foco })} scroll={false}>
                   <UserAvatar usuario={integrante.usuario} tamano="xs" />
                   {nombreCorto(integrante.usuario.nombre, integrante.usuario.apellidos)}
                 </Link>
               </DropdownMenuItem>
             ))}
-            {estado || asignado ? (
+            {hayFiltros ? (
               <>
                 <DropdownMenuSeparator />
                 <DropdownMenuItem asChild className="min-h-10">
-                  <Link href={href({ estado: undefined, asignado: undefined })} scroll={false}><X aria-hidden />Quitar filtros</Link>
+                  <Link href={href({ estado: undefined, asignado: undefined, q: undefined, foco: undefined })} scroll={false}><X aria-hidden />Quitar filtros</Link>
                 </DropdownMenuItem>
               </>
             ) : null}
           </DropdownMenuContent>
         </DropdownMenu>
+      </div>
+
+      <div className="flex flex-wrap items-center gap-2 border-b px-4 py-2.5 sm:px-6">
+        <form action={`/grupos/${idGrupo}`} method="get" role="search" aria-label="Buscar tareas del grupo" className="flex w-full gap-2 md:w-auto">
+          {vista === "tablero" && <input type="hidden" name="vista" value={vista} />}
+          {estado && <input type="hidden" name="estado" value={estado} />}
+          {asignado && <input type="hidden" name="asignado" value={asignado} />}
+          {foco && <input type="hidden" name="foco" value={foco} />}
+          <Input key={q} name="q" defaultValue={q} maxLength={160} aria-label="Título o descripción de la tarea" placeholder="Buscar tareas" className="min-w-0 flex-1 max-md:h-11 md:w-52" />
+          <Button type="submit" variant="outline" size="sm" className="max-md:h-11" aria-label="Buscar">
+            <Search aria-hidden />
+          </Button>
+          {q && (
+            <Button variant="ghost" size="sm" className="max-md:h-11" asChild>
+              <Link href={href({ q: undefined })} scroll={false} aria-label="Quitar búsqueda"><X aria-hidden /></Link>
+            </Button>
+          )}
+        </form>
+        <div className="flex flex-wrap gap-1.5" role="group" aria-label="Filtros rápidos de tareas">
+          {ACCESOS.map((acceso) => (
+            <Button key={acceso.foco} variant={foco === acceso.foco ? "default" : "outline"} size="sm" className="max-md:min-h-11" asChild>
+              <Link
+                href={href({
+                  foco: foco === acceso.foco ? undefined : acceso.foco,
+                  asignado: acceso.foco === "vencidas" && asignado ? String(asignado) : undefined,
+                  estado: estado === "completada" || estado === "descartada" ? undefined : estado,
+                })}
+                aria-current={foco === acceso.foco ? "true" : undefined}
+                scroll={false}
+              >
+                {acceso.texto}
+              </Link>
+            </Button>
+          ))}
+        </div>
       </div>
 
       {puedeGestionar ? (
@@ -278,7 +329,14 @@ export default async function GrupoTareasPage({
         <p role="alert" className="mx-4 mt-3 rounded-md bg-destructive/10 px-3 py-2 text-[13px] text-destructive sm:mx-6">{error}</p>
       ) : null}
 
-      {vista === "tablero" && estado !== "descartada" ? (
+      {hayFiltros && filas.length === 0 ? (
+        <div className="px-4 py-12 text-center">
+          <p className="text-sm text-muted-foreground">No hay tareas con estos filtros.</p>
+          <Button variant="outline" size="sm" className="mt-3 max-md:h-11" asChild>
+            <Link href={href({ q: undefined, foco: undefined, estado: undefined, asignado: undefined })} scroll={false}>Quitar filtros</Link>
+          </Button>
+        </div>
+      ) : vista === "tablero" && estado !== "descartada" ? (
         <TableroTareas
           idGrupo={idGrupo}
           filas={filas}

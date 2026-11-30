@@ -29,6 +29,8 @@ function rutaTarea(idGrupo: number, idTarea: number, destino: DestinoTarea, filt
   if (destino === "detalle") parametros.set("tarea", String(idTarea));
   if (filtros.estado) parametros.set("estado", filtros.estado);
   if (filtros.asignado) parametros.set("asignado", String(filtros.asignado));
+  if (filtros.q) parametros.set("q", filtros.q);
+  if (filtros.foco) parametros.set("foco", filtros.foco);
   const consulta = parametros.toString();
   return `/grupos/${idGrupo}${consulta ? `?${consulta}` : ""}`;
 }
