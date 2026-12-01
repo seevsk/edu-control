@@ -12,16 +12,23 @@ jobs:
   recordatorios:
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    permissions:
+      id-token: write
     env:
       APP_URL: ${{ vars.EDUCONTROL_DEMO_URL }}
-      RECORDATORIOS_SECRET: ${{ secrets.RECORDATORIOS_SECRET }}
     steps:
       - name: Generar recordatorios en la demo
         shell: bash
         run: |
           : "${APP_URL:?Configura EDUCONTROL_DEMO_URL como variable del repositorio}"
-          : "${RECORDATORIOS_SECRET:?Configura RECORDATORIOS_SECRET como secreto del repositorio}"
+          endpoint="$(node -p 'new URL("/api/interno/recordatorios-evaluaciones", process.env.APP_URL).href')"
+          token="$(
+            curl --proto '=https' --silent --show-error --fail --max-time 20 \
+              --header "Authorization: Bearer ${ACTIONS_ID_TOKEN_REQUEST_TOKEN}" \
+              --get --data-urlencode "audience=${endpoint}" "${ACTIONS_ID_TOKEN_REQUEST_URL}" \
+              | jq -er '.value | strings | select(length > 0)'
+          )"
+          printf '::add-mask::%s\n' "${token}"
           curl --proto '=https' --silent --show-error --fail-with-body \
-            --max-time 120 --retry 3 --retry-max-time 360 \
-            --request POST --header "Authorization: Bearer ${RECORDATORIOS_SECRET}" \
-            "${APP_URL%/}/api/interno/recordatorios-evaluaciones"
+            --max-time 120 --retry 3 --retry-max-time 150 \
+            --request POST --header "Authorization: Bearer ${token}" "${endpoint}"

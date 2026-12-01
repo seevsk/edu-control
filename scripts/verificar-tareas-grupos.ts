@@ -1112,24 +1112,44 @@ async function verificar() {
         where: { claveRecordatorio: `${evaluacion.idEvaluacion}:${nuevoCierre.toISOString()}:7` },
       }), 1);
     });
-    await caso("la ruta de recordatorios requiere el secreto del trabajo programado", async () => {
+    await caso("la ruta de recordatorios rechaza solicitudes sin un token OIDC", async () => {
       const { POST } = await import("../src/app/api/interno/recordatorios-evaluaciones/route");
-      const { env } = await import("../src/lib/env");
-      const secretoAnterior = env.RECORDATORIOS_SECRET;
-      const secretoPrueba = randomUUID();
-      env.RECORDATORIOS_SECRET = secretoPrueba;
-      try {
-        const url = "http://localhost/api/interno/recordatorios-evaluaciones";
-        assert.equal((await POST(new Request(url, { method: "POST" }))).status, 404);
-        const respuesta = await POST(new Request(url, {
-          method: "POST",
-          headers: { Authorization: `Bearer ${secretoPrueba}` },
-        }));
-        assert.equal(respuesta.status, 200);
-        assert.equal((await respuesta.json()).errores, 0);
-      } finally {
-        env.RECORDATORIOS_SECRET = secretoAnterior;
+      const url = "http://localhost/api/interno/recordatorios-evaluaciones";
+      assert.equal((await POST(new Request(url, { method: "POST" }))).status, 404);
+      assert.equal((await POST(new Request(url, { method: "POST", headers: { Authorization: "Bearer invalido" } }))).status, 404);
+    });
+    await caso("OIDC solo autoriza el workflow de recordatorios de main con un token vigente para la demo", async () => {
+      const { generateKeyPair, SignJWT } = await import("jose");
+      const { validarTokenRecordatorios } = await import("../src/server/auth/recordatorios-oidc");
+      const { publicKey, privateKey } = await generateKeyPair("RS256");
+      const { publicKey: otraClave } = await generateKeyPair("RS256");
+      const audiencia = "https://demo.example.invalid/api/interno/recordatorios-evaluaciones";
+      const ahora = Math.floor(Date.now() / 1000);
+      const emitir = (cambios: Record<string, string | number | undefined> = {}) => new SignJWT({
+        iss: "https://token.actions.githubusercontent.com",
+        aud: audiencia,
+        iat: ahora,
+        exp: ahora + 300,
+        repository_id: "1379271880",
+        workflow_ref: "seevsk/edu-control/.github/workflows/recordatorios-evaluaciones.yml@refs/heads/main",
+        ref: "refs/heads/main",
+        event_name: "schedule",
+        ...cambios,
+      }).setProtectedHeader({ alg: "RS256" }).sign(privateKey);
+
+      for (const evento of ["schedule", "workflow_dispatch"]) {
+        assert.equal(await validarTokenRecordatorios(await emitir({ event_name: evento }), audiencia, async () => publicKey), true);
       }
+      for (const cambio of [
+        { iss: "https://otro.example.invalid" }, { aud: "https://otra-demo.example.invalid" },
+        { exp: ahora - 1 }, { exp: undefined }, { iat: ahora - 301 },
+        { repository_id: "999" }, { ref: "refs/heads/develop" },
+        { workflow_ref: "seevsk/edu-control/.github/workflows/otro.yml@refs/heads/main" },
+        { event_name: "pull_request" },
+      ]) {
+        assert.equal(await validarTokenRecordatorios(await emitir(cambio), audiencia, async () => publicKey), false);
+      }
+      assert.equal(await validarTokenRecordatorios(await emitir(), audiencia, async () => otraClave), false);
     });
     console.log(`${casos} casos de integración correctos`);
   } finally {
