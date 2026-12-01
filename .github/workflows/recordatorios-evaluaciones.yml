@@ -1,0 +1,27 @@
+name: Recordatorios de evaluaciones de la demo
+
+on:
+  schedule:
+    # 07:30 en America/Lima.
+    - cron: "30 12 * * *"
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  recordatorios:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      APP_URL: ${{ vars.EDUCONTROL_DEMO_URL }}
+      RECORDATORIOS_SECRET: ${{ secrets.RECORDATORIOS_SECRET }}
+    steps:
+      - name: Generar recordatorios en la demo
+        shell: bash
+        run: |
+          : "${APP_URL:?Configura EDUCONTROL_DEMO_URL como variable del repositorio}"
+          : "${RECORDATORIOS_SECRET:?Configura RECORDATORIOS_SECRET como secreto del repositorio}"
+          curl --proto '=https' --silent --show-error --fail-with-body \
+            --max-time 120 --retry 3 --retry-max-time 360 \
+            --request POST --header "Authorization: Bearer ${RECORDATORIOS_SECRET}" \
+            "${APP_URL%/}/api/interno/recordatorios-evaluaciones"

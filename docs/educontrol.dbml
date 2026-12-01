@@ -136,6 +136,7 @@ CREATE TABLE "notificacion" (
   "enlace" varchar,
   "leida" boolean NOT NULL DEFAULT false,
   "estado_correo" varchar NOT NULL DEFAULT 'no_aplica',
+  "clave_recordatorio" varchar UNIQUE,
   "fecha_creacion" timestamp DEFAULT (now())
 );
 
@@ -288,7 +289,8 @@ COMMENT ON COLUMN "tarea_historial"."valor_nuevo" IS 'Estado nuevo (con motivo s
 
 COMMENT ON COLUMN "notificacion"."id_usuario" IS 'Destinatario. Una fila por destinatario, no por evento';
 
-COMMENT ON COLUMN "notificacion"."tipo" IS 'invitacion_grupo | invitacion_respondida | tarea_asignada | tarea_en_revision | tarea_devuelta | tarea_completada | tarea_reabierta | tarea_reprogramada | tarea_descartada | reunion_programada | reunion_iniciada | reunion_finalizada | integrante_salio | evaluacion_creada';
+COMMENT ON COLUMN "notificacion"."tipo" IS 'invitacion_grupo | invitacion_respondida | tarea_asignada | tarea_en_revision | tarea_devuelta | tarea_completada | tarea_reabierta | tarea_reprogramada | tarea_descartada | reunion_programada | reunion_iniciada | reunion_finalizada | integrante_salio | evaluacion_creada | evaluacion_recordatorio';
+COMMENT ON COLUMN "notificacion"."clave_recordatorio" IS 'Solo para recordatorios de evaluación: identificador, fecha de cierre y plazo. Evita duplicados en ejecuciones simultáneas.';
 
 COMMENT ON TABLE "reunion" IS 'Reunion de un grupo, de una sola vez. La crean lider o miembros; inicio/fin en UTC';
 

@@ -20,6 +20,7 @@ export const EVENTOS_NOTIFICACION = {
   integrante_salio: { correo: false, actividad: false },
   // Aprobado por el usuario (2026-11-16): aviso y correo al registrar una evaluación propia.
   evaluacion_creada: { correo: true, actividad: false },
+  evaluacion_recordatorio: { correo: true, actividad: false },
 } as const;
 
 export type TipoNotificacionConfigurado = keyof typeof EVENTOS_NOTIFICACION;

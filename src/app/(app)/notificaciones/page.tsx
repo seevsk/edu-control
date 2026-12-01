@@ -56,6 +56,7 @@ const ICONOS: Record<string, typeof Bell> = {
   reunion_finalizada: Video,
   integrante_salio: UserMinus,
   evaluacion_creada: BookOpen,
+  evaluacion_recordatorio: BookOpen,
 };
 
 function IconoTipo({ tipo }: { tipo: string }) {
@@ -131,7 +132,7 @@ export default async function BandejaPage({ searchParams }: { searchParams: Prom
     (seleccionado?.tipo === "reunion_programada" || seleccionado?.tipo === "reunion_iniciada" || seleccionado?.tipo === "reunion_finalizada") && seleccionado.idGrupo
       ? obtenerReunionParaBandeja(sesion.idUsuario, seleccionado.idGrupo, seleccionado.idReunion, resumen?.objeto ?? null, seleccionado.fecha)
       : null,
-    seleccionado?.tipo === "evaluacion_creada" && seleccionado.idEvaluacion
+    (seleccionado?.tipo === "evaluacion_creada" || seleccionado?.tipo === "evaluacion_recordatorio") && seleccionado.idEvaluacion
       ? obtenerEvaluacionDelUsuario(sesion.idUsuario, seleccionado.idEvaluacion).catch(() => null)
       : null,
   ]);
