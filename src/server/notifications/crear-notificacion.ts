@@ -17,6 +17,7 @@ export type DatosNotificacion = {
   asunto: string;
   /** Contenido del correo (plantillas de templates.ts); sin él se arma uno básico con el mensaje. */
   correo?: ContenidoCorreo;
+  claveRecordatorio?: string;
 } & (
   | { tipo: TipoActividad; idGrupo: number }
   | { tipo: Exclude<TipoNotificacionConfigurado, TipoActividad>; idGrupo?: number }
@@ -33,7 +34,7 @@ export type DatosNotificacion = {
  */
 export async function crearNotificacion(datos: DatosNotificacion) {
   try {
-    return await crearNotificacionInterna(datos);
+    return await registrarNotificacion(datos);
   } catch (error) {
     console.error(`[notificacion] No se pudo crear el aviso "${datos.tipo}":`, error instanceof Error ? error.name : "error");
     return null;
@@ -45,7 +46,8 @@ export async function notificarVarios(lista: DatosNotificacion[]) {
   await Promise.allSettled(lista.map((datos) => crearNotificacion(datos)));
 }
 
-async function crearNotificacionInterna(datos: DatosNotificacion) {
+/** Devuelve null si ya se registró el recordatorio o el destinatario está eliminado. */
+export async function registrarNotificacion(datos: DatosNotificacion) {
   const config = EVENTOS_NOTIFICACION[datos.tipo];
 
   // Una cuenta eliminada no recibe avisos ni correos.
@@ -67,15 +69,19 @@ async function crearNotificacionInterna(datos: DatosNotificacion) {
     }
   }
 
-  const notificacion = await prisma.notificacion.create({
-    data: {
-      idUsuario: datos.idUsuario,
-      tipo: datos.tipo,
-      mensaje: datos.mensaje,
-      enlace: datos.enlace,
-      estadoCorreo,
-    },
-  });
+  const data = {
+    idUsuario: datos.idUsuario,
+    tipo: datos.tipo,
+    mensaje: datos.mensaje,
+    enlace: datos.enlace,
+    estadoCorreo,
+    claveRecordatorio: datos.claveRecordatorio,
+  };
+  // Solo la ejecución que inserta el recordatorio debe intentar enviar su correo.
+  const notificacion = datos.claveRecordatorio
+    ? (await prisma.notificacion.createManyAndReturn({ data, skipDuplicates: true }))[0]
+    : await prisma.notificacion.create({ data });
+  if (!notificacion) return null;
 
   if (estadoCorreo === "pendiente") {
     let enviado = false;

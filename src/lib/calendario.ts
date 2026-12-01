@@ -24,7 +24,7 @@ export function categoriaDeTipoBloque(tipo: "laboral" | "familiar" | "personal")
   return tipo === "laboral" ? "laboral" : "fam";
 }
 
-function fechaLimaISO(fecha: Date): string {
+export function fechaLimaISO(fecha: Date): string {
   return new Intl.DateTimeFormat("en-CA", { timeZone: ZONA, year: "numeric", month: "2-digit", day: "2-digit" }).format(
     fecha,
   );

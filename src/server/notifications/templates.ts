@@ -390,6 +390,22 @@ export const plantillasNotificacion = {
       correo,
     };
   },
+  recordatorioEvaluacion(nombre: string, nombreCurso: string, idCurso: number, idEvaluacion: number, fechaCierre: Date) {
+    const cierre = fechaCompleta(fechaCierre);
+    const mensaje = `La evaluación ${cita(nombre)} de ${nombreCurso} cierra el ${cierre}.`;
+    return {
+      mensaje,
+      enlace: `/cursos/${idCurso}?evaluacion=${idEvaluacion}`,
+      asunto: `Recordatorio de evaluación · ${nombre}`,
+      correo: {
+        preheader: `Cierra el ${cierre}.`,
+        titular: "Se acerca el cierre de una evaluación",
+        parrafos: [mensaje],
+        cta: "Ver la evaluación",
+        motivo: "Recibes este correo porque la evaluación está pendiente en tu cuenta de EduControl.",
+      },
+    };
+  },
   evaluacionCreada(
     nombre: string,
     nombreCurso: string,

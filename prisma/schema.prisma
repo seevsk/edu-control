@@ -84,6 +84,7 @@ enum TipoNotificacion {
   reunion_finalizada
   integrante_salio
   evaluacion_creada
+  evaluacion_recordatorio
 }
 
 enum EstadoEvaluacion {
@@ -450,6 +451,7 @@ model Notificacion {
   leida          Boolean          @default(false)
   estadoCorreo   EstadoCorreo     @default(no_aplica) @map("estado_correo")
   fechaCreacion  DateTime         @default(now()) @map("fecha_creacion")
+  claveRecordatorio String?      @unique @map("clave_recordatorio")
 
   usuario Usuario @relation(fields: [idUsuario], references: [idUsuario], onDelete: Cascade)
 

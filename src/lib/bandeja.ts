@@ -17,7 +17,8 @@ export type TipoBandeja =
   | "reunion_iniciada"
   | "reunion_finalizada"
   | "integrante_salio"
-  | "evaluacion_creada";
+  | "evaluacion_creada"
+  | "evaluacion_recordatorio";
 
 const TITULOS: Record<TipoBandeja, string> = {
   invitacion_grupo: "Invitación a un grupo",
@@ -34,6 +35,7 @@ const TITULOS: Record<TipoBandeja, string> = {
   reunion_finalizada: "Reunión terminada",
   integrante_salio: "Un integrante salió",
   evaluacion_creada: "Evaluación registrada",
+  evaluacion_recordatorio: "Recordatorio de evaluación",
 };
 
 export interface ResumenNotificacion {

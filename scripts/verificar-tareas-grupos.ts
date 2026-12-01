@@ -1068,6 +1068,69 @@ async function verificar() {
       assert.equal(personas[0].idUsuario, companero.idUsuario);
       assert.equal("correo" in personas[0], false);
     });
+    await caso("los recordatorios salen a las 7:30 de Lima, respetan el estado y no se duplican", async () => {
+      const { generarRecordatoriosEvaluaciones } = await import("../src/server/services/recordatorio-evaluacion");
+      const curso = await db!.curso.create({ data: { idUsuario: lider, nombre: "Curso de recordatorios" } });
+      const inactivo = await db!.curso.create({ data: { idUsuario: lider, nombre: "Curso inactivo", activo: false } });
+      const fechaCierre = new Date("2040-01-10T23:59:00-05:00");
+      const base = { idCurso: curso.idCurso, fechaCierre, fechaCreacion: new Date("2040-01-01T00:00:00-05:00") };
+      const evaluacion = await db!.evaluacion.create({ data: { ...base, nombre: "Examen" } });
+      await db!.evaluacion.createMany({ data: [
+        { ...base, nombre: "Terminada", estado: "completada" },
+        { ...base, nombre: "Descartada", estado: "descartada" },
+        { ...base, nombre: "Curso inactivo", idCurso: inactivo.idCurso },
+        { ...base, nombre: "Vencida", fechaCierre: new Date("2040-01-02T23:59:00-05:00") },
+      ] });
+
+      const ejecutar = (dia: string, hora = "07:30:00") => generarRecordatoriosEvaluaciones(new Date(`${dia}T${hora}-05:00`));
+      assert.deepEqual(await ejecutar("2040-01-03", "07:29:59"), { creados: 0, errores: 0 });
+      const simultaneos = await Promise.all([ejecutar("2040-01-03"), ejecutar("2040-01-03")]);
+      assert.equal(simultaneos.reduce((total, corrida) => total + corrida.creados, 0), 1);
+      assert.ok(simultaneos.every((corrida) => corrida.errores === 0));
+      assert.deepEqual(await ejecutar("2040-01-07"), { creados: 0, errores: 0 });
+
+      const sinPrimerAviso = await db!.evaluacion.create({ data: { ...base, nombre: "Recuperación" } });
+      const reciente = await db!.evaluacion.create({
+        data: { ...base, nombre: "Creada tarde", fechaCreacion: new Date("2040-01-09T08:00:00-05:00") },
+      });
+      assert.deepEqual(await ejecutar("2040-01-08"), { creados: 2, errores: 0 });
+      assert.deepEqual(await ejecutar("2040-01-09", "09:00:00"), { creados: 0, errores: 0 });
+
+      const avisos = await db!.notificacion.findMany({ where: { tipo: "evaluacion_recordatorio" }, orderBy: { idNotificacion: "asc" } });
+      assert.deepEqual(avisos.map((aviso) => aviso.claveRecordatorio), [
+        `${evaluacion.idEvaluacion}:${fechaCierre.toISOString()}:7`,
+        `${evaluacion.idEvaluacion}:${fechaCierre.toISOString()}:2`,
+        `${sinPrimerAviso.idEvaluacion}:${fechaCierre.toISOString()}:2`,
+      ]);
+      assert.ok(avisos.every((aviso) => aviso.idUsuario === lider && aviso.estadoCorreo === "enviado"));
+      assert.ok(avisos.every((aviso) => !aviso.enlace?.endsWith(`=${reciente.idEvaluacion}`)));
+
+      const nuevoCierre = new Date("2040-01-17T23:59:00-05:00");
+      await db!.evaluacion.update({ where: { idEvaluacion: evaluacion.idEvaluacion }, data: { fechaCierre: nuevoCierre } });
+      assert.deepEqual(await ejecutar("2040-01-10"), { creados: 1, errores: 0 });
+      assert.equal(await db!.notificacion.count({
+        where: { claveRecordatorio: `${evaluacion.idEvaluacion}:${nuevoCierre.toISOString()}:7` },
+      }), 1);
+    });
+    await caso("la ruta de recordatorios requiere el secreto del trabajo programado", async () => {
+      const { POST } = await import("../src/app/api/interno/recordatorios-evaluaciones/route");
+      const { env } = await import("../src/lib/env");
+      const secretoAnterior = env.RECORDATORIOS_SECRET;
+      const secretoPrueba = randomUUID();
+      env.RECORDATORIOS_SECRET = secretoPrueba;
+      try {
+        const url = "http://localhost/api/interno/recordatorios-evaluaciones";
+        assert.equal((await POST(new Request(url, { method: "POST" }))).status, 404);
+        const respuesta = await POST(new Request(url, {
+          method: "POST",
+          headers: { Authorization: `Bearer ${secretoPrueba}` },
+        }));
+        assert.equal(respuesta.status, 200);
+        assert.equal((await respuesta.json()).errores, 0);
+      } finally {
+        env.RECORDATORIOS_SECRET = secretoAnterior;
+      }
+    });
     console.log(`${casos} casos de integración correctos`);
   } finally {
     await db?.$disconnect();
